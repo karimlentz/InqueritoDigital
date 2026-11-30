@@ -1,0 +1,1 @@
+        iniciarSessaoNoFront().catch(() => {});
