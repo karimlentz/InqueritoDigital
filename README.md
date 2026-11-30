@@ -40,7 +40,7 @@ O **Inquérito Digital** surge como uma plataforma centralizada para solucionar 
    ```
 3. **Executar em desenvolvimento:** na pasta raiz, execute:
    ```bash
-   npm run dev
+   node tests/server.js
    ```
    Em seguida, acesse `http://localhost:3000` no browser. Alterações no HTML/CSS/JS do front aparecem recarregando a página; alterações no backend reiniciam sozinhas (`node --watch`).
 4. **Testes:**
@@ -57,9 +57,9 @@ O **Inquérito Digital** surge como uma plataforma centralizada para solucionar 
 As seguintes tecnologias, linguagens e ferramentas foram empregadas na construção deste software:
 
 * **Controle de Versão e Colaboração:Git, GitHub e GitKraken** 
-* **Front-end (Interface):HTML5, CSS3 e JavaScript** 
-* **Back-end (Servidor): Node.js 18 LTS (ou superior) com Express 4.x** 
-* **Banco de Dados:SQLite** 
+* **Front-end (Interface):HTML5, CSS3 e JavaScript(ES6+)** 
+* **Back-end (Servidor): Node.js 18 LTS (ou superior) com Express 5.3.0** 
+* **Banco de Dados: SQLite 3** 
 * **IDE : VSCode**
 
 ---
