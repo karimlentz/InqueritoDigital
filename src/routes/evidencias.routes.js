@@ -5,8 +5,6 @@ const { validarDadosEvidencia } = require('../utils/evidencias');
 
 const router = express.Router();
 
-// 3. EVIDÊNCIAS (RF008 – RF012)
-//const TIPOS_EVIDENCIA = ['Armas', 'Biológico', 'Documentos', 'Veículos', 'Drogas', 'Diversos'];
 
 router.get('/api/evidencias', exigirSessao, (req, res) => {
     const { busca, status } = req.query;

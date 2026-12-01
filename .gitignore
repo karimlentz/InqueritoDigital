@@ -48,3 +48,8 @@ teste-[0-9].log
 *.db
 .DS_Store
 Thumbs.db
+
+# 6. Arquivos gerados pelo Cypress
+cypress/videos/
+cypress/screenshots/
+cypress/downloads/
