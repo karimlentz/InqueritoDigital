@@ -1,11 +1,12 @@
 const express = require('express');
 const db = require('../database/connection');
 const { exigirSessao } = require('../middlewares/auth');
+const { validarDadosEvidencia } = require('../utils/evidencias');
 
 const router = express.Router();
 
 // 3. EVIDÊNCIAS (RF008 – RF012)
-const TIPOS_EVIDENCIA = ['Armas', 'Biológico', 'Documentos', 'Veículos', 'Drogas', 'Diversos'];
+//const TIPOS_EVIDENCIA = ['Armas', 'Biológico', 'Documentos', 'Veículos', 'Drogas', 'Diversos'];
 
 router.get('/api/evidencias', exigirSessao, (req, res) => {
     const { busca, status } = req.query;
@@ -58,7 +59,7 @@ router.post('/api/evidencias', exigirSessao, (req, res) => {
 router.put('/api/evidencias/:id', exigirSessao, (req, res) => {
     const id = Number(req.params.id);
     const { protocolo, tipo, descricao, localColeta, dataColeta } = req.body;
-    if (!protocolo?.trim() || !TIPOS_EVIDENCIA.includes(tipo) || !descricao?.trim() || !localColeta?.trim() || !dataColeta?.trim()) {
+    if (!validarDadosEvidencia({protocolo, tipo, descricao, localColeta, dataColeta})) {
         return res.status(400).json({
             codigo: 'IE_CadastroEvidenciaCampoInvalido',
             mensagem: 'Todos os campos obrigatórios devem ser preenchidos.'

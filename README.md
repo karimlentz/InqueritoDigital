@@ -40,7 +40,7 @@ O **Inquérito Digital** surge como uma plataforma centralizada para solucionar 
    ```
 3. **Executar em desenvolvimento:** na pasta raiz, execute:
    ```bash
-   node tests/server.js
+   node server/server.js
    ```
    Em seguida, acesse `http://localhost:3000` no browser. Alterações no HTML/CSS/JS do front aparecem recarregando a página; alterações no backend reiniciam sozinhas (`node --watch`).
 4. **Testes:**
@@ -78,10 +78,11 @@ Nenhum arquivo de documentação deve ser salvo na raiz do projeto (exceto o `RE
   * **`docs/requisitos/`**: Documentos de elicitação, histórias de usuário, regras de negócio e especificações de requisitos.
   * **`docs/padroes-adotados/`**: Padrões definidos pela equipe (regras do Git, critérios de verificação de requisitos, padrões de codificação e diagramas).
 * **`tests/`**: Arquivos e scripts de testes automatizados.
+* **`server/`**: Aqruivo que armazena, organiza e controla o acesso a arquivos da aplicação.
 * **`public/`**: Arquivos públicos estáticos (ex.: `index.html`, favicons).
 * **`assets/`**: Imagens, ícones e recursos visuais.
 * **`config/`**: Arquivos de configuração de ambiente, banco de dados e ferramentas.
-
+   
 ### 4.2 Fluxo de Trabalho e Uso de Branches
 
 * **Branch `main`**: Contém exclusivamente código e documentação estáveis, revisados e testados. É proibido realizar commits diretos na `main`.
