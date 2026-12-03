@@ -11,6 +11,13 @@
     "test:e2e": "cypress run",
     "test:e2e:open": "cypress open"
   },
+  "jest": {
+    "testEnvironment": "node",
+    "collectCoverageFrom": [
+      "src/utils/**/*.js",
+      "src/services/**/*.js"
+    ]
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "better-sqlite3": "^12.11.1",
