@@ -1,6 +1,6 @@
 const express = require('express');
 const banco = require('../database/connection');
-const exigirAutenticacao = require('../middlewares/authMiddleware');
+const { exigirSessao: exigirAutenticacao } = require('../middlewares/auth');
 const {
   cadastrarEvidencia,
   atualizarEvidencia,
