@@ -4,8 +4,8 @@
   "description": "Plataforma de Investigação Criminal - Inquérito Digital",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js",
     "test": "jest",
     "test:coverage": "jest --coverage",
     "test:e2e": "cypress run",
