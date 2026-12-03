@@ -41,7 +41,7 @@ Os fluxos principal e alternativos devem usar as colunas **Ator** e **Sistema**,
 
 | Requisito | V1 | V2 | V3 | V4* | V5 | V6 | V7 | Resultado |
 |---|---|---|---|---|---|---|---|---|
-| RF001–RF015 | ✔ | ✔ | ✔ | — | ✔ | ✔ | ✔ | Conforme |
-| NF001–NF008 | ✔ | ✔ | ✔ | ✔ | — | ✔ | ✔ | Conforme |
+| RF001–RF020 | ✔ | ✔ | ✔ | — | ✔ | ✔ | ✔ | Conforme |
+| RNF001–NF012 | ✔ | ✔ | ✔ | ✔ | — | ✔ | ✔ | Conforme |
 
 *V4 aplica-se apenas a NFs; V5 apenas a detalhamentos de fluxos.*
