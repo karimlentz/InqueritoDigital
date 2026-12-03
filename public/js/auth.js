@@ -1,75 +1,81 @@
-        function alternarTelaAuth(tela) {
-            document.getElementById('login-banner').classList.remove('visivel');
-            document.getElementById('register-banner').classList.remove('visivel');
-            document.getElementById('auth-login-panel').classList.toggle('hidden-view', tela === 'cadastro');
-            document.getElementById('auth-register-panel').classList.toggle('hidden-view', tela !== 'cadastro');
-        }
+/**
+ * Exibe mensagem padronizada de sucesso ou erro na tela de autenticação.
+ * @param {string} mensagem - Texto informativo exibido ao investigador.
+ * @param {boolean} ehErro - Indica se o banner deve usar estilo de erro.
+ * @returns {void}
+ */
+function mostrarBannerAuth(mensagem, ehErro = true) {
+  const banner = document.getElementById('auth-banner');
+  if (!banner) return;
 
-        function mostrarBannerAuth(bannerId, tipo, codigo, msg) {
-            const b = document.getElementById(bannerId);
-            b.innerHTML = `<span>${msg}</span><span class="cod">${codigo}</span>`;
-            b.className = 'auth-banner visivel ' + (tipo === 'IS' ? 'is_ok' : 'ie_erro');
-        }
+  banner.textContent = mensagem;
+  banner.className = ehErro ? 'banner banner-erro' : 'banner banner-sucesso';
+  banner.hidden = false;
+}
 
-        async function cadastrarInvestigador(e) {
-            e.preventDefault();
-            try {
-                const res = await fetch('/api/auth/register', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        nome: document.getElementById('reg-nome').value,
-                        unidade: document.getElementById('reg-unidade').value,
-                        matricula: document.getElementById('reg-matricula').value,
-                        email: document.getElementById('reg-email').value,
-                        senha: document.getElementById('reg-senha').value
-                    })
-                });
-                const data = await res.json();
-                if (!res.ok) return mostrarBannerAuth('register-banner', 'IE', data.codigo, data.mensagem);
+/**
+ * Envia os dados de primeiro acesso para cadastrar um investigador (RF002).
+ * @param {Event} evento - Evento de submissão do formulário.
+ * @returns {Promise<void>}
+ */
+async function cadastrarInvestigador(evento) {
+  evento.preventDefault();
+  const nome = document.getElementById('reg-nome')?.value?.trim() || '';
+  const unidade = document.getElementById('reg-unidade')?.value?.trim() || '';
+  const matricula = document.getElementById('reg-matricula')?.value?.trim() || '';
+  const email = document.getElementById('reg-email')?.value?.trim() || '';
+  const senha = document.getElementById('reg-senha')?.value || '';
 
-                const emailSalvo = document.getElementById('reg-email').value;
-                document.getElementById('form-investigador').reset();
-                alternarTelaAuth('login');
-                document.getElementById('login-email').value = emailSalvo;
-                mostrarBannerAuth('login-banner', 'IS', data.codigo, data.mensagem);
-            } catch (err) {}
-        }
+  try {
+    const resposta = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nome, unidade, matricula, email, senha })
+    });
+    const corpo = await resposta.json();
 
-        async function realizarLogin(e) {
-            e.preventDefault();
-            try {
-                const res = await fetch('/api/auth/login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        credencial: document.getElementById('login-email').value,
-                        senha: document.getElementById('login-password').value
-                    })
-                });
-                const data = await res.json();
-                if (!res.ok) return mostrarBannerAuth('login-banner', 'IE', data.codigo, data.mensagem);
+    if (!resposta.ok) {
+      mostrarBannerAuth(corpo.mensagem || 'Não foi possível concluir o cadastro.', true);
+      return;
+    }
 
-                await iniciarSessaoNoFront();
-                showMessage(`${data.mensagem} Bem-vindo(a), ${data.usuario.nome}.`, data.codigo);
-            } catch (err) {}
-        }
+    mostrarBannerAuth(corpo.mensagem || 'Investigador cadastrado com sucesso.', false);
+    if (typeof alternarTelaAuth === 'function') {
+      alternarTelaAuth('login');
+    }
+  } catch (erro) {
+    mostrarBannerAuth('Falha de comunicação com o servidor. Tente novamente.', true);
+  }
+}
 
-        async function fazerLogout() {
-            await api('/api/auth/logout', { method: 'POST' });
-            location.reload();
-        }
+/**
+ * Autentica o investigador no sistema via e-mail ou matrícula e senha (RF001).
+ * @param {Event} evento - Evento de submissão do formulário de login.
+ * @returns {Promise<void>}
+ */
+async function realizarLogin(evento) {
+  evento.preventDefault();
+  const credencial = document.getElementById('login-credencial')?.value?.trim() || '';
+  const senha = document.getElementById('login-senha')?.value || '';
 
-        async function iniciarSessaoNoFront() {
-            const me = await api('/api/auth/me');
-            usuarioAtual = me.usuario;
-            listaInvestigadores = me.investigadores;
+  try {
+    const resposta = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credencial, senha })
+    });
+    const corpo = await resposta.json();
 
-            document.getElementById('hud-user').innerText = `${usuarioAtual.nome} (${usuarioAtual.unidade})`;
-            document.getElementById('top-hud').classList.remove('hidden-view');
-            const overlay = document.getElementById('login-overlay');
-            overlay.style.opacity = '0';
-            setTimeout(() => { overlay.style.display = 'none'; }, 350);
+    if (!resposta.ok) {
+      mostrarBannerAuth(corpo.mensagem || 'Credenciais inválidas.', true);
+      return;
+    }
 
-            await Promise.all([carregarSuspeitos(), carregarEvidencias(), carregarInvestigacoes(), carregarMural()]);
-        }
+    mostrarBannerAuth(corpo.mensagem || 'Autenticação realizada com sucesso.', false);
+    if (typeof iniciarSessaoPainel === 'function') {
+      iniciarSessaoPainel(corpo.dados);
+    }
+  } catch (erro) {
+    mostrarBannerAuth('Erro de conexão ao tentar autenticar. Verifique o servidor.', true);
+  }
+}
