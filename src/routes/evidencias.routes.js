@@ -1,105 +1,110 @@
 const express = require('express');
-const banco = require('../database/connection');
-const exigirAutenticacao = require('../middlewares/authMiddleware');
-const {
-  cadastrarEvidencia,
-  atualizarEvidencia,
-  excluirOuInativarEvidencia
-} = require('../services/evidenciaService');
+const db = require('../database/connection');
+const { exigirSessao } = require('../middlewares/auth');
+const { validarDadosEvidencia } = require('../utils/evidencias');
 
-const roteador = express.Router();
+const router = express.Router();
 
-/**
- * Lista todas as evidências cadastradas com filtros opcionais (RF009).
- * @param {import('express').Request} requisicao - Requisição HTTP.
- * @param {import('express').Response} resposta - Resposta HTTP.
- * @returns {import('express').Response} Lista JSON de evidências.
- */
-roteador.get('/', exigirAutenticacao, (requisicao, resposta) => {
-  const { busca, status } = requisicao.query;
-  const condicoes = [];
-  const parametros = [];
 
-  if (status) {
-    condicoes.push('Status = ?');
-    parametros.push(status);
-  }
-  if (busca && busca.trim()) {
-    condicoes.push('(Protocolo LIKE ? OR Tipo LIKE ? OR Descricao LIKE ?)');
-    const termo = `%${busca.trim()}%`;
-    parametros.push(termo, termo, termo);
-  }
-
-  const clausulaWhere = condicoes.length > 0 ? `WHERE ${condicoes.join(' AND ')}` : '';
-  const lista = banco
-    .prepare(`SELECT * FROM Evidencia ${clausulaWhere} ORDER BY Id DESC`)
-    .all(...parametros);
-
-  return resposta.status(200).json({ dados: lista });
+router.get('/api/evidencias', exigirSessao, (req, res) => {
+    const { busca, status } = req.query;
+    let sql = `
+        SELECT e.*,
+               (SELECT COUNT(*) FROM InvestigacaoEvidencia ie WHERE ie.CodEvidencia = e.Id) AS TotalVinculos
+        FROM Evidencia e
+        WHERE 1=1
+    `;
+    const params = [];
+    if (status && ['ATIVO', 'INATIVO'].includes(status)) {
+        sql += ' AND e.Status = ?';
+        params.push(status);
+    }
+    if (busca?.trim()) {
+        sql += ' AND (e.Protocolo LIKE ? OR e.Tipo LIKE ? OR e.Descricao LIKE ?)';
+        const termo = `%${busca.trim()}%`;
+        params.push(termo, termo, termo);
+    }
+    sql += ' ORDER BY e.Id DESC LIMIT 20';
+    res.json(db.prepare(sql).all(...params));
 });
 
-/**
- * Cadastra uma nova evidência utilizando validarDadosEvidencia (RF008).
- * @param {import('express').Request} requisicao - Requisição HTTP.
- * @param {import('express').Response} resposta - Resposta HTTP.
- * @returns {import('express').Response} Evidência criada com status 201.
- */
-roteador.post('/', exigirAutenticacao, (requisicao, resposta) => {
-  try {
-    const resultado = cadastrarEvidencia(banco, requisicao.body);
-    return resposta.status(201).json({
-      codigo: resultado.codigo,
-      mensagem: 'Evidência cadastrada com sucesso.',
-      dados: resultado.dados
-    });
-  } catch (erro) {
-    return resposta.status(erro.statusHttp || 400).json({
-      codigo: erro.codigo || 'IE_CadastroEvidenciaCampoInvalido',
-      mensagem: erro.message
-    });
-  }
+router.post('/api/evidencias', exigirSessao, (req, res) => {
+    const { protocolo, tipo, descricao, localColeta, dataColeta } = req.body;
+    if (!protocolo?.trim() || !TIPOS_EVIDENCIA.includes(tipo) || !descricao?.trim() || !localColeta?.trim() || !dataColeta?.trim()) {
+        return res.status(400).json({
+            codigo: 'IE_CadastroEvidenciaCampoInvalido',
+            mensagem: 'Protocolo, tipo válido, descrição, local e data de coleta são obrigatórios.'
+        });
+    }
+
+    const dup = db.prepare('SELECT Id FROM Evidencia WHERE UPPER(Protocolo) = UPPER(?)').get(protocolo.trim());
+    if (dup) {
+        return res.status(409).json({
+            codigo: 'IE_CadastroEvidenciaDuplicada',
+            mensagem: 'Já existe evidência com este protocolo.'
+        });
+    }
+
+    const info = db.prepare(`
+        INSERT INTO Evidencia (Protocolo, Tipo, Descricao, LocalColeta, DataColeta, Status)
+        VALUES (?, ?, ?, ?, ?, 'ATIVO')
+    `).run(protocolo.trim().toUpperCase(), tipo, descricao.trim(), localColeta.trim(), dataColeta.trim());
+
+    const criada = db.prepare('SELECT * FROM Evidencia WHERE Id = ?').get(info.lastInsertRowid);
+    res.status(201).json({ codigo: 'IS_CadastroEvidencia', mensagem: 'Evidência cadastrada com sucesso.', dado: criada });
 });
 
-/**
- * Atualiza os dados de uma evidência existente (RF010).
- * @param {import('express').Request} requisicao - Requisição HTTP.
- * @param {import('express').Response} resposta - Resposta HTTP.
- * @returns {import('express').Response} Evidência atualizada ou erro 404/400/409.
- */
-roteador.put('/:id', exigirAutenticacao, (requisicao, resposta) => {
-  try {
-    const identificador = Number(requisicao.params.id);
-    const resultado = atualizarEvidencia(banco, identificador, requisicao.body);
-    return resposta.status(200).json({
-      codigo: resultado.codigo,
-      mensagem: 'Evidência atualizada com sucesso.',
-      dados: resultado.dados
-    });
-  } catch (erro) {
-    return resposta.status(erro.statusHttp || 400).json({
-      codigo: erro.codigo || 'IE_AlteracaoEvidenciaCampoInvalido',
-      mensagem: erro.message
-    });
-  }
+router.put('/api/evidencias/:id', exigirSessao, (req, res) => {
+    const id = Number(req.params.id);
+    const { protocolo, tipo, descricao, localColeta, dataColeta } = req.body;
+    if (!validarDadosEvidencia({protocolo, tipo, descricao, localColeta, dataColeta})) {
+        return res.status(400).json({
+            codigo: 'IE_CadastroEvidenciaCampoInvalido',
+            mensagem: 'Todos os campos obrigatórios devem ser preenchidos.'
+        });
+    }
+
+    const dup = db.prepare('SELECT Id FROM Evidencia WHERE UPPER(Protocolo) = UPPER(?) AND Id != ?').get(protocolo.trim(), id);
+    if (dup) {
+        return res.status(409).json({
+            codigo: 'IE_CadastroEvidenciaDuplicada',
+            mensagem: 'Já existe evidência com este protocolo.'
+        });
+    }
+
+    db.prepare(`
+        UPDATE Evidencia SET Protocolo = ?, Tipo = ?, Descricao = ?, LocalColeta = ?, DataColeta = ?
+        WHERE Id = ?
+    `).run(protocolo.trim().toUpperCase(), tipo, descricao.trim(), localColeta.trim(), dataColeta.trim(), id);
+
+    const atualizada = db.prepare('SELECT * FROM Evidencia WHERE Id = ?').get(id);
+    res.json({ codigo: 'IS_AlteracaoEvidencia', mensagem: 'Evidência atualizada com sucesso.', dado: atualizada });
 });
 
-/**
- * Exclui fisicamente ou inativa uma evidência existente (RF011 / RF012).
- * @param {import('express').Request} requisicao - Requisição HTTP.
- * @param {import('express').Response} resposta - Resposta HTTP.
- * @returns {import('express').Response} Confirmação da ação ou 404.
- */
-roteador.delete('/:id', exigirAutenticacao, (requisicao, resposta) => {
-  try {
-    const identificador = Number(requisicao.params.id);
-    const resultado = excluirOuInativarEvidencia(banco, identificador);
-    return resposta.status(200).json(resultado);
-  } catch (erro) {
-    return resposta.status(erro.statusHttp || 400).json({
-      codigo: erro.codigo || 'IE_EvidenciaNaoEncontrada',
-      mensagem: erro.message
-    });
-  }
+router.patch('/api/evidencias/:id/inativar', exigirSessao, (req, res) => {
+    const id = Number(req.params.id);
+    const vinculos = db.prepare('SELECT COUNT(*) AS c FROM InvestigacaoEvidencia WHERE CodEvidencia = ?').get(id).c;
+    if (vinculos === 0) {
+        return res.status(400).json({
+            codigo: 'IE_EvidenciaSemVinculo',
+            mensagem: 'A inativação só é permitida quando há vínculo com investigação.'
+        });
+    }
+    db.prepare("UPDATE Evidencia SET Status = 'INATIVO' WHERE Id = ?").run(id);
+    res.json({ codigo: 'IS_InativacaoEvidencia', mensagem: 'Evidência inativada com sucesso.' });
 });
 
-module.exports = roteador;
+router.delete('/api/evidencias/:id', exigirSessao, (req, res) => {
+    const id = Number(req.params.id);
+    const vinculos = db.prepare('SELECT COUNT(*) AS c FROM InvestigacaoEvidencia WHERE CodEvidencia = ?').get(id).c;
+    if (vinculos > 0) {
+        return res.status(400).json({
+            codigo: 'IE_EvidenciaVinculada',
+            mensagem: 'Evidência vinculada a investigação não pode ser excluída fisicamente.'
+        });
+    }
+    db.prepare('DELETE FROM Evidencia WHERE Id = ?').run(id);
+    res.json({ codigo: 'IS_ExclusaoEvidencia', mensagem: 'Evidência excluída permanentemente.' });
+});
+
+module.exports = router;

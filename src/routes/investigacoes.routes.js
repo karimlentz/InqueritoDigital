@@ -1,241 +1,205 @@
 const express = require('express');
-const banco = require('../database/connection');
-const exigirAutenticacao = require('../middlewares/authMiddleware');
-const { STATUS_INVESTIGACAO } = require('../utils/constantes');
-const {
-  registrarInvestigacao,
-  atualizarInvestigacao,
-  encerrarInvestigacao,
-  excluirInvestigacao
-} = require('../services/investigacaoService');
+const db = require('../database/connection');
+const { exigirSessao } = require('../middlewares/auth');
 
-const roteador = express.Router();
+const router = express.Router();
 
-/**
- * Monta o dossiê completo de uma investigação com suspeito, evidências e histórico (RF014).
- * @param {number} identificador - ID da investigação.
- * @returns {object|null} Objeto completo do dossiê ou null se inexistente.
- */
-function montarDossie(identificador) {
-  const investigacao = banco
-    .prepare(
-      `SELECT investigacao.*,
-              investigador.Nome AS NomeInvestigador,
-              suspeito.Nome AS NomeSuspeito,
-              suspeito.Cpf AS CpfSuspeito,
-              suspeito.Status AS StatusSuspeito
-       FROM Investigacao investigacao
-       JOIN Investigador investigador ON investigador.Id = investigacao.CodInvestigador
-       LEFT JOIN Suspeito suspeito ON suspeito.Id = investigacao.CodSuspeito
-       WHERE investigacao.Id = ?`
-    )
-    .get(identificador);
+// 4. INVESTIGAÇÕES & HISTÓRICO (RF013 – RF019)
+function montarDossie(id) {
+    const inv = db.prepare(`
+        SELECT i.*,
+               r.Nome AS ResponsavelNome, r.Unidade AS ResponsavelUnidade,
+               s.Nome AS SuspeitoNome, s.Cpf AS SuspeitoCpf, s.Apelido AS SuspeitoApelido, s.Status AS SuspeitoStatus
+        FROM Investigacao i
+        JOIN Investigador r ON r.Id = i.CodInvestigador
+        LEFT JOIN Suspeito s ON s.Id = i.CodSuspeito
+        WHERE i.Id = ?
+    `).get(id);
+    if (!inv) return null;
 
-  if (!investigacao) return null;
+    inv.evidencias = db.prepare(`
+        SELECT e.*
+        FROM Evidencia e
+        JOIN InvestigacaoEvidencia ie ON ie.CodEvidencia = e.Id
+        WHERE ie.CodInvestigacao = ?
+    `).all(id);
 
-  const evidencias = banco
-    .prepare(
-      `SELECT evidencia.*
-       FROM Evidencia evidencia
-       JOIN InvestigacaoEvidencia vinculo ON vinculo.CodEvidencia = evidencia.Id
-       WHERE vinculo.CodInvestigacao = ?
-       ORDER BY evidencia.Id ASC`
-    )
-    .all(identificador);
+    inv.historico = db.prepare(`
+        SELECT h.*, r.Nome AS InvestigadorNome, r.Unidade
+        FROM HistoricoResponsavel h
+        JOIN Investigador r ON r.Id = h.CodInvestigador
+        WHERE h.CodInvestigacao = ?
+        ORDER BY h.Id ASC
+    `).all(id);
 
-  const historico = banco
-    .prepare(
-      `SELECT registro.*, investigador.Nome AS NomeInvestigador
-       FROM HistoricoResponsavel registro
-       JOIN Investigador investigador ON investigador.Id = registro.CodInvestigador
-       WHERE registro.CodInvestigacao = ?
-       ORDER BY registro.Id ASC`
-    )
-    .all(identificador);
-
-  return { ...investigacao, evidencias, historico };
+    return inv;
 }
 
-/**
- * Lista investigações com filtros de busca e status (RF019).
- * @param {import('express').Request} requisicao - Requisição HTTP.
- * @param {import('express').Response} resposta - Resposta HTTP.
- * @returns {import('express').Response} Lista JSON de investigações.
- */
-roteador.get('/', exigirAutenticacao, (requisicao, resposta) => {
-  const { busca, status } = requisicao.query;
-  const condicoes = [];
-  const parametros = [];
-
-  if (status) {
-    condicoes.push('investigacao.Status = ?');
-    parametros.push(status);
-  }
-  if (busca && busca.trim()) {
-    condicoes.push('(investigacao.NumeroInquerito LIKE ? OR investigacao.Titulo LIKE ?)');
-    const termo = `%${busca.trim()}%`;
-    parametros.push(termo, termo);
-  }
-
-  const clausulaWhere = condicoes.length > 0 ? `WHERE ${condicoes.join(' AND ')}` : '';
-  const lista = banco
-    .prepare(
-      `SELECT investigacao.*,
-              investigador.Nome AS NomeInvestigador,
-              suspeito.Nome AS NomeSuspeito
-       FROM Investigacao investigacao
-       JOIN Investigador investigador ON investigador.Id = investigacao.CodInvestigador
-       LEFT JOIN Suspeito suspeito ON suspeito.Id = investigacao.CodSuspeito
-       ${clausulaWhere}
-       ORDER BY investigacao.Id DESC`
-    )
-    .all(...parametros);
-
-  return resposta.status(200).json({ dados: lista });
+router.get('/api/investigacoes', exigirSessao, (req, res) => {
+    const rows = db.prepare('SELECT Id FROM Investigacao ORDER BY Id ASC').all();
+    res.json(rows.map(r => montarDossie(r.Id)));
 });
 
-/**
- * Consulta o dossiê detalhado de uma investigação específica (RF014).
- * @param {import('express').Request} requisicao - Requisição HTTP.
- * @param {import('express').Response} resposta - Resposta HTTP.
- * @returns {import('express').Response} Dossiê completo ou 404.
- */
-roteador.get('/:id', exigirAutenticacao, (requisicao, resposta) => {
-  const dossie = montarDossie(Number(requisicao.params.id));
-  if (!dossie) {
-    return resposta.status(404).json({
-      codigo: 'IE_InvestigacaoNaoEncontrada',
-      mensagem: 'Investigação não encontrada.'
-    });
-  }
-  return resposta.status(200).json({ dados: dossie });
+router.get('/api/investigacoes/:id', exigirSessao, (req, res) => {
+    const dossie = montarDossie(Number(req.params.id));
+    if (!dossie) return res.status(404).json({ codigo: 'IE_InvestigacaoNaoEncontrada', mensagem: 'Investigação não encontrada.' });
+    res.json(dossie);
 });
 
-/**
- * Registra uma nova investigação em transação atômica (RF013).
- * @param {import('express').Request} requisicao - Requisição HTTP.
- * @param {import('express').Response} resposta - Resposta HTTP.
- * @returns {import('express').Response} Investigação criada com status 201.
- */
-roteador.post('/', exigirAutenticacao, (requisicao, resposta) => {
-  try {
-    const payload = {
-      ...requisicao.body,
-      codInvestigador: requisicao.body.codInvestigador || requisicao.session.investigador.id
-    };
-    const resultado = registrarInvestigacao(banco, payload);
-    return resposta.status(201).json({
-      codigo: resultado.codigo,
-      mensagem: 'Investigação registrada com sucesso.',
-      dados: resultado.dados
+router.post('/api/investigacoes', exigirSessao, (req, res) => {
+    const { numeroInquerito, titulo, codInvestigador, codSuspeito, evidenciasIds = [], caixa = 1 } = req.body;
+    const respId = Number(codInvestigador || req.session.investigador.id);
+
+    if (!numeroInquerito?.trim() || !titulo?.trim() || !respId) {
+        return res.status(400).json({
+            codigo: 'IE_CamposObrigatorios',
+            mensagem: 'Número do inquérito, título e investigador responsável são obrigatórios.'
+        });
+    }
+
+    const dup = db.prepare('SELECT Id FROM Investigacao WHERE UPPER(NumeroInquerito) = UPPER(?)').get(numeroInquerito.trim());
+    if (dup) {
+        return res.status(409).json({
+            codigo: 'IE_InvestigacaoDuplicada',
+            mensagem: 'Já existe investigação com este número de inquérito.'
+        });
+    }
+
+    if (codSuspeito) {
+        const susp = db.prepare('SELECT Status FROM Suspeito WHERE Id = ?').get(Number(codSuspeito));
+        if (!susp || susp.Status !== 'ATIVO') {
+            return res.status(400).json({ codigo: 'IE_SuspeitoInativo', mensagem: 'Apenas suspeitos ATIVOS podem ser vinculados.' });
+        }
+    }
+
+    for (const evId of evidenciasIds) {
+        const ev = db.prepare('SELECT Protocolo, Status FROM Evidencia WHERE Id = ?').get(Number(evId));
+        if (!ev || ev.Status !== 'ATIVO') {
+            return res.status(400).json({ codigo: 'IE_EvidenciaInativa', mensagem: 'Apenas evidências ATIVAS podem ser vinculadas.' });
+        }
+        const conflito = db.prepare(`
+            SELECT i.NumeroInquerito FROM InvestigacaoEvidencia ie
+            JOIN Investigacao i ON i.Id = ie.CodInvestigacao
+            WHERE ie.CodEvidencia = ? AND i.Status = 'ABERTA'
+        `).get(Number(evId));
+        if (conflito) {
+            return res.status(409).json({
+                codigo: 'IE_EvidenciaVinculada',
+                mensagem: `Evidência ${ev.Protocolo} já está vinculada ao caso aberto ${conflito.NumeroInquerito}.`
+            });
+        }
+    }
+
+    const tx = db.transaction(() => {
+        const resInv = db.prepare(`
+            INSERT INTO Investigacao (NumeroInquerito, Titulo, Status, CodInvestigador, CodSuspeito, Caixa)
+            VALUES (?, ?, 'ABERTA', ?, ?, ?)
+        `).run(numeroInquerito.trim().toUpperCase(), titulo.trim(), respId, codSuspeito ? Number(codSuspeito) : null, Number(caixa) === 2 ? 2 : 1);
+
+        const invId = resInv.lastInsertRowid;
+        const insEv = db.prepare('INSERT INTO InvestigacaoEvidencia (CodInvestigacao, CodEvidencia) VALUES (?, ?)');
+        for (const evId of evidenciasIds) insEv.run(invId, Number(evId));
+
+        db.prepare('INSERT INTO HistoricoResponsavel (CodInvestigacao, CodInvestigador) VALUES (?, ?)').run(invId, respId);
+        return invId;
     });
-  } catch (erro) {
-    return resposta.status(erro.statusHttp || 400).json({
-      codigo: erro.codigo || 'IE_RegistroInvestigacaoCampoInvalido',
-      mensagem: erro.message
+
+    const novoId = tx();
+    res.status(201).json({
+        codigo: 'IS_RegistroInvestigacao',
+        mensagem: 'Investigação registrada com sucesso.',
+        dado: montarDossie(novoId)
     });
-  }
 });
 
-/**
- * Atualiza uma investigação aberta validando suspeito e evidências ativas (RF015).
- * @param {import('express').Request} requisicao - Requisição HTTP.
- * @param {import('express').Response} resposta - Resposta HTTP.
- * @returns {import('express').Response} Investigação atualizada ou erro.
- */
-roteador.put('/:id', exigirAutenticacao, (requisicao, resposta) => {
-  try {
-    const identificador = Number(requisicao.params.id);
-    const resultado = atualizarInvestigacao(banco, identificador, requisicao.body);
-    return resposta.status(200).json({
-      codigo: resultado.codigo,
-      mensagem: 'Investigação atualizada com sucesso.',
-      dados: resultado.dados
+router.put('/api/investigacoes/:id', exigirSessao, (req, res) => {
+    const id = Number(req.params.id);
+    const atual = db.prepare('SELECT * FROM Investigacao WHERE Id = ?').get(id);
+    if (!atual) return res.status(404).json({ codigo: 'IE_InvestigacaoNaoEncontrada', mensagem: 'Investigação não encontrada.' });
+    if (atual.Status !== 'ABERTA') {
+        return res.status(400).json({ codigo: 'IE_InvestigacaoEncerrada', mensagem: 'Investigações concluídas ou canceladas não podem ser alteradas.' });
+    }
+
+    const { titulo, codInvestigador, codSuspeito, evidenciasIds = [], caixa = 1 } = req.body;
+    const novoRespId = Number(codInvestigador || atual.CodInvestigador);
+
+    if (!titulo?.trim() || !novoRespId) {
+        return res.status(400).json({ codigo: 'IE_CamposObrigatorios', mensagem: 'Título e responsável são obrigatórios.' });
+    }
+
+    for (const evId of evidenciasIds) {
+        const conflito = db.prepare(`
+            SELECT i.NumeroInquerito, e.Protocolo FROM InvestigacaoEvidencia ie
+            JOIN Investigacao i ON i.Id = ie.CodInvestigacao
+            JOIN Evidencia e ON e.Id = ie.CodEvidencia
+            WHERE ie.CodEvidencia = ? AND i.Status = 'ABERTA' AND i.Id != ?
+        `).get(Number(evId), id);
+        if (conflito) {
+            return res.status(409).json({
+                codigo: 'IE_EvidenciaVinculada',
+                mensagem: `Evidência ${conflito.Protocolo} já está vinculada ao caso aberto ${conflito.NumeroInquerito}.`
+            });
+        }
+    }
+
+    const tx = db.transaction(() => {
+        db.prepare(`
+            UPDATE Investigacao SET Titulo = ?, CodInvestigador = ?, CodSuspeito = ?, Caixa = ?
+            WHERE Id = ?
+        `).run(titulo.trim(), novoRespId, codSuspeito ? Number(codSuspeito) : null, Number(caixa) === 2 ? 2 : 1, id);
+
+        if (novoRespId !== atual.CodInvestigador) {
+            db.prepare('UPDATE HistoricoResponsavel SET DataFim = CURRENT_TIMESTAMP WHERE CodInvestigacao = ? AND DataFim IS NULL').run(id);
+            db.prepare('INSERT INTO HistoricoResponsavel (CodInvestigacao, CodInvestigador) VALUES (?, ?)').run(id, novoRespId);
+        }
+
+        db.prepare('DELETE FROM InvestigacaoEvidencia WHERE CodInvestigacao = ?').run(id);
+        const insEv = db.prepare('INSERT INTO InvestigacaoEvidencia (CodInvestigacao, CodEvidencia) VALUES (?, ?)');
+        for (const evId of evidenciasIds) insEv.run(id, Number(evId));
     });
-  } catch (erro) {
-    return resposta.status(erro.statusHttp || 400).json({
-      codigo: erro.codigo || 'IE_AtualizacaoInvestigacaoInvalida',
-      mensagem: erro.message
-    });
-  }
+
+    tx();
+    res.json({ codigo: 'IS_AtualizacaoInvestigacao', mensagem: 'Caso atualizado com sucesso.', dado: montarDossie(id) });
 });
 
-/**
- * Cancela uma investigação aberta mediante justificativa (RF016).
- * @param {import('express').Request} requisicao - Requisição HTTP.
- * @param {import('express').Response} resposta - Resposta HTTP.
- * @returns {import('express').Response} Investigação cancelada ou erro 400/404.
- */
-roteador.patch('/:id/cancelar', exigirAutenticacao, (requisicao, resposta) => {
-  try {
-    const identificador = Number(requisicao.params.id);
-    const resultado = encerrarInvestigacao(
-      banco,
-      identificador,
-      STATUS_INVESTIGACAO.CANCELADA,
-      requisicao.body?.justificativa
-    );
-    return resposta.status(200).json({
-      codigo: resultado.codigo,
-      mensagem: 'Investigação cancelada com sucesso.',
-      dados: resultado.dados
-    });
-  } catch (erro) {
-    return resposta.status(erro.statusHttp || 400).json({
-      codigo: erro.codigo || 'IE_InvestigacaoEncerrada',
-      mensagem: erro.message
-    });
-  }
+router.patch('/api/investigacoes/:id/cancelar', exigirSessao, (req, res) => {
+    const id = Number(req.params.id);
+    const { justificativa } = req.body;
+    if (!justificativa?.trim()) {
+        return res.status(400).json({ codigo: 'IE_CancelamentoInvestigacaoJustificativa', mensagem: 'Justificativa é obrigatória para cancelar.' });
+    }
+    db.prepare(`
+        UPDATE Investigacao SET Status = 'CANCELADA', Justificativa = ?, DataFechamento = CURRENT_TIMESTAMP
+        WHERE Id = ? AND Status = 'ABERTA'
+    `).run(justificativa.trim(), id);
+    res.json({ codigo: 'IS_CancelamentoInvestigacao', mensagem: 'Investigação cancelada com sucesso.', dado: montarDossie(id) });
 });
 
-/**
- * Conclui uma investigação aberta mediante justificativa (RF017).
- * @param {import('express').Request} requisicao - Requisição HTTP.
- * @param {import('express').Response} resposta - Resposta HTTP.
- * @returns {import('express').Response} Investigação concluída ou erro 400/404.
- */
-roteador.patch('/:id/concluir', exigirAutenticacao, (requisicao, resposta) => {
-  try {
-    const identificador = Number(requisicao.params.id);
-    const resultado = encerrarInvestigacao(
-      banco,
-      identificador,
-      STATUS_INVESTIGACAO.CONCLUIDA,
-      requisicao.body?.justificativa
-    );
-    return resposta.status(200).json({
-      codigo: resultado.codigo,
-      mensagem: 'Investigação concluída com sucesso.',
-      dados: resultado.dados
-    });
-  } catch (erro) {
-    return resposta.status(erro.statusHttp || 400).json({
-      codigo: erro.codigo || 'IE_InvestigacaoEncerrada',
-      mensagem: erro.message
-    });
-  }
+router.patch('/api/investigacoes/:id/concluir', exigirSessao, (req, res) => {
+    const id = Number(req.params.id);
+    const { justificativa } = req.body;
+    if (!justificativa?.trim()) {
+        return res.status(400).json({ codigo: 'IE_ConclusaoInvestigacaoJustificativa', mensagem: 'Justificativa é obrigatória para concluir.' });
+    }
+    db.prepare(`
+        UPDATE Investigacao SET Status = 'CONCLUIDA', Justificativa = ?, DataFechamento = CURRENT_TIMESTAMP
+        WHERE Id = ? AND Status = 'ABERTA'
+    `).run(justificativa.trim(), id);
+    res.json({ codigo: 'IS_ConclusaoInvestigacao', mensagem: 'Investigação concluída com sucesso.', dado: montarDossie(id) });
 });
 
-/**
- * Exclui fisicamente uma investigação e seus vínculos dependentes (RF018).
- * @param {import('express').Request} requisicao - Requisição HTTP.
- * @param {import('express').Response} resposta - Resposta HTTP.
- * @returns {import('express').Response} Confirmação da exclusão ou 404.
- */
-roteador.delete('/:id', exigirAutenticacao, (requisicao, resposta) => {
-  try {
-    const identificador = Number(requisicao.params.id);
-    const resultado = excluirInvestigacao(banco, identificador);
-    return resposta.status(200).json({
-      codigo: resultado.codigo,
-      mensagem: 'Investigação excluída permanentemente.'
+router.delete('/api/investigacoes/:id', exigirSessao, (req, res) => {
+    const id = Number(req.params.id);
+    const existe = db.prepare('SELECT Id FROM Investigacao WHERE Id = ?').get(id);
+    if (!existe) return res.status(404).json({ codigo: 'IE_InvestigacaoNaoEncontrada', mensagem: 'Investigação não encontrada.' });
+
+    const tx = db.transaction(() => {
+        db.prepare('DELETE FROM InvestigacaoEvidencia WHERE CodInvestigacao = ?').run(id);
+        db.prepare('DELETE FROM HistoricoResponsavel WHERE CodInvestigacao = ?').run(id);
+        db.prepare('DELETE FROM Investigacao WHERE Id = ?').run(id);
     });
-  } catch (erro) {
-    return resposta.status(erro.statusHttp || 400).json({
-      codigo: erro.codigo || 'IE_InvestigacaoNaoEncontrada',
-      mensagem: erro.message
-    });
-  }
+    tx();
+    res.json({ codigo: 'IS_ExclusaoInvestigacao', mensagem: 'Investigação excluída com sucesso.' });
 });
 
-module.exports = roteador;
+module.exports = router;
