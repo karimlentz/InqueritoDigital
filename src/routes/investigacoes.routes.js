@@ -1,6 +1,18 @@
 const express = require('express');
+<<<<<<< HEAD
 const db = require('../database/connection');
 const { exigirSessao } = require('../middlewares/auth');
+=======
+const banco = require('../database/connection');
+const { exigirSessao: exigirAutenticacao } = require('../middlewares/auth');
+const { STATUS_INVESTIGACAO } = require('../utils/constantes');
+const {
+  registrarInvestigacao,
+  atualizarInvestigacao,
+  encerrarInvestigacao,
+  excluirInvestigacao
+} = require('../services/investigacaoService');
+>>>>>>> origin/main
 
 const router = express.Router();
 
