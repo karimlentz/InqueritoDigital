@@ -1,5 +1,5 @@
 const { STATUS_CADASTRO } = require('../utils/constantes');
-const { validarDadosEvidencia } = require('../utils/evidencias');
+const { validarDadosEvidencia } = require('../utils/validadores');
 
 /**
  * Cria um objeto de erro padronizado com código de interface IE_.
