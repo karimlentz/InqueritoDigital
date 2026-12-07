@@ -1,13 +1,6 @@
 const { STATUS_CADASTRO } = require('../utils/constantes');
-const { validarDadosEvidencia } = require('../utils/evidencias');
+const { validarDadosEvidenciaDetalhado } = require('../utils/evidencias');
 
-/**
- * Cria um objeto de erro padronizado com código de interface IE_.
- * @param {string} codigo - Identificador do erro na interface.
- * @param {string} mensagem - Descrição legível do erro.
- * @param {number} statusHttp - Código HTTP associado.
- * @returns {Error} Instância de erro configurada.
- */
 function criarErroNegocio(codigo, mensagem, statusHttp = 400) {
   const erro = new Error(mensagem);
   erro.codigo = codigo;
@@ -15,25 +8,20 @@ function criarErroNegocio(codigo, mensagem, statusHttp = 400) {
   return erro;
 }
 
-/**
- * Cadastra uma nova evidência validando campos obrigatórios e unicidade (RF008).
- * @param {object} banco - Instância ativa do SQLite.
- * @param {object} dados - Dados da evidência (protocolo, tipo, descricao, localColeta, dataColeta).
- * @returns {object} Código IS_CadastroEvidencia e registro criado.
- * @throws {Error} Quando houver campo inválido ou protocolo duplicado.
- */
-function cadastrarEvidencia(banco, dados) {
-  if (!validarDadosEvidencia(dados)) {
-    throw criarErroNegocio(
+function cadastrarEvidencia(banco, dadosBrutos) {
+  const { valido, erros, dados } = validarDadosEvidenciaDetalhado(dadosBrutos);
+  if (!valido) {
+    const erro = criarErroNegocio(
       'IE_CadastroEvidenciaCampoInvalido',
-      'Preencha todos os campos obrigatórios da evidência com data válida.'
+      `Preencha todos os campos obrigatórios da evidência com data válida. Campos: ${erros.join(', ')}`
     );
+    erro.campos = erros;
+    throw erro;
   }
 
-  const protocoloLimpo = dados.protocolo.trim();
   const duplicada = banco
     .prepare('SELECT Id FROM Evidencia WHERE Protocolo = ?')
-    .get(protocoloLimpo);
+    .get(dados.protocolo);
   if (duplicada) {
     throw criarErroNegocio(
       'IE_CadastroEvidenciaDuplicada',
@@ -48,11 +36,11 @@ function cadastrarEvidencia(banco, dados) {
        VALUES (?, ?, ?, ?, ?, ?)`
     )
     .run(
-      protocoloLimpo,
-      dados.tipo.trim(),
-      dados.descricao.trim(),
-      dados.localColeta.trim(),
-      dados.dataColeta.trim(),
+      dados.protocolo,
+      dados.tipo,
+      dados.descricao,
+      dados.localColeta,
+      dados.dataColeta,
       STATUS_CADASTRO.ATIVO
     );
 
@@ -62,31 +50,25 @@ function cadastrarEvidencia(banco, dados) {
   return { codigo: 'IS_CadastroEvidencia', dados: criada };
 }
 
-/**
- * Atualiza uma evidência existente garantindo existência e unicidade (RF010).
- * @param {object} banco - Instância ativa do SQLite.
- * @param {number} identificador - ID da evidência.
- * @param {object} dados - Novos dados da evidência.
- * @returns {object} Código IS_AlteracaoEvidencia e registro atualizado.
- * @throws {Error} Quando a evidência não existir, tiver campos inválidos ou duplicidade.
- */
-function atualizarEvidencia(banco, identificador, dados) {
+function atualizarEvidencia(banco, identificador, dadosBrutos) {
   const existente = banco.prepare('SELECT Id FROM Evidencia WHERE Id = ?').get(identificador);
   if (!existente) {
     throw criarErroNegocio('IE_EvidenciaNaoEncontrada', 'Evidência não encontrada.', 404);
   }
 
-  if (!validarDadosEvidencia(dados)) {
-    throw criarErroNegocio(
+  const { valido, erros, dados } = validarDadosEvidenciaDetalhado(dadosBrutos);
+  if (!valido) {
+    const erro = criarErroNegocio(
       'IE_AlteracaoEvidenciaCampoInvalido',
-      'Preencha todos os campos obrigatórios da evidência com data válida.'
+      `Preencha todos os campos obrigatórios da evidência com data válida. Campos: ${erros.join(', ')}`
     );
+    erro.campos = erros;
+    throw erro;
   }
 
-  const protocoloLimpo = dados.protocolo.trim();
   const duplicada = banco
     .prepare('SELECT Id FROM Evidencia WHERE Protocolo = ? AND Id <> ?')
-    .get(protocoloLimpo, identificador);
+    .get(dados.protocolo, identificador);
   if (duplicada) {
     throw criarErroNegocio(
       'IE_AlteracaoEvidenciaDuplicada',
@@ -102,11 +84,11 @@ function atualizarEvidencia(banco, identificador, dados) {
        WHERE Id = ?`
     )
     .run(
-      protocoloLimpo,
-      dados.tipo.trim(),
-      dados.descricao.trim(),
-      dados.localColeta.trim(),
-      dados.dataColeta.trim(),
+      dados.protocolo,
+      dados.tipo,
+      dados.descricao,
+      dados.localColeta,
+      dados.dataColeta,
       identificador
     );
 
@@ -114,13 +96,6 @@ function atualizarEvidencia(banco, identificador, dados) {
   return { codigo: 'IS_AlteracaoEvidencia', dados: atualizada };
 }
 
-/**
- * Exclui fisicamente evidência livre ou inativa quando alocada (RF011 / RF012).
- * @param {object} banco - Instância ativa do SQLite.
- * @param {number} identificador - ID da evidência.
- * @returns {object} Resultado da operação de exclusão ou inativação.
- * @throws {Error} Quando a evidência não for encontrada.
- */
 function excluirOuInativarEvidencia(banco, identificador) {
   const existente = banco.prepare('SELECT Id FROM Evidencia WHERE Id = ?').get(identificador);
   if (!existente) {
