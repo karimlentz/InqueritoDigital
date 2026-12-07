@@ -1,9 +1,7 @@
 const express = require('express');
-<<<<<<< HEAD
 const db = require('../database/connection');
 const { exigirSessao } = require('../middlewares/auth');
 const { validarDadosEvidencia } = require('../utils/evidencias');
-=======
 const banco = require('../database/connection');
 const { exigirSessao: exigirAutenticacao } = require('../middlewares/auth');
 const {
@@ -11,7 +9,6 @@ const {
   atualizarEvidencia,
   excluirOuInativarEvidencia
 } = require('../services/evidenciaService');
->>>>>>> origin/main
 
 const router = express.Router();
 
