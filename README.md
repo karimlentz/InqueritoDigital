@@ -73,15 +73,27 @@ Para garantir a rastreabilidade das entregas, evitar conflitos de código e mant
 ### 4.1 Organização de Pastas (Código vs. Documentação)
 Nenhum arquivo de documentação deve ser salvo na raiz do projeto (exceto o `README.md`) ou dentro de `src/`, assim como nenhum arquivo de código-fonte deve ser armazenado em `docs/`:
 
-* **`src/`**: Código-fonte principal da aplicação (dividido em subpastas como `src/components/` e `src/utils/`).
+### 4.1 Organização de Pastas (Código vs. Documentação)
+Nenhum arquivo de documentação deve ser salvo na raiz do projeto (exceto o `README.md`) ou dentro de `src/`, assim como nenhum arquivo de código-fonte deve ser armazenado em `docs/`:
+
+* **`src/`**: Código-fonte do back-end, organizado em camadas:
+  * **`src/routes/`**: Definição das rotas da API (autenticação, investigações, suspeitos, evidências, mural e auditoria).
+  * **`src/services/`**: Regras de negócio e acesso aos dados de cada entidade.
+  * **`src/middlewares/`**: Interceptadores de requisição, como a verificação de autenticação.
+  * **`src/database/`**: Conexão com o SQLite e script de carga inicial (`seed.js`).
+  * **`src/config/`**: Configurações da aplicação em código, como a sessão.
+  * **`src/utils/`**: Funções auxiliares e constantes (ex.: validação de CPF).
+  * **`src/app.js`**: Configuração do Express e registro das rotas.
+* **`server/`**: Ponto de entrada da aplicação (`server.js`), responsável por iniciar o servidor HTTP.
+* **`public/`**: Front-end servido ao navegador (`index.html`), com os estilos em `public/css/` e os scripts em `public/js/`, divididos por funcionalidade.
+* **`config/`**: Arquivos de configuração do banco de dados, como o `schema.sql` (Dicionário de Dados).
+* **`data/`**: Banco de dados SQLite local (`inquerito.db`), gerado automaticamente na primeira execução e ignorado pelo Git.
 * **`docs/`**: Toda a documentação do projeto, separada obrigatoriamente por categoria:
-  * **`docs/requisitos/`**: Documentos de elicitação, histórias de usuário, regras de negócio e especificações de requisitos.
-  * **`docs/padroes-adotados/`**: Padrões definidos pela equipe (regras do Git, critérios de verificação de requisitos, padrões de codificação e diagramas).
-* **`tests/`**: Arquivos e scripts de testes automatizados.
-* **`server/`**: Arquivo que armazena, organiza e controla o acesso a arquivos da aplicação.
-* **`public/`**: Arquivos públicos estáticos (ex.: `index.html`, favicons).
-* **`assets/`**: Imagens, ícones e recursos visuais.
-* **`config/`**: Arquivos de configuração de ambiente, banco de dados e ferramentas.
+  * **`docs/requisitos/`**: Documento de Requisitos e Diagrama de Casos de Uso (UML).
+  * **`docs/design/`**: Documentação de design detalhado: diagramas de classes, pacotes, implantação e sequência.
+  * **`docs/Padrões Adotados/`**: Padrões definidos pela equipe (regras do Git, critérios de verificação e análise de requisitos e padrões de codificação).
+* **`tests/`**: Testes unitários automatizados (Jest) e a documentação dos casos de teste (`tests/docs/`).
+* **`cypress/`**: Testes de interface de caixa preta (Cypress), em `cypress/e2e/`.
 
 ### 4.2 Fluxo de Trabalho e Uso de Branches
 
